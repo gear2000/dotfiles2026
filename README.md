@@ -50,6 +50,34 @@ It then:
 - applies standalone Home Manager on Linux
 - syncs Neovim plugins with Lazy
 
+### Codex sandbox on Ubuntu
+
+If Codex reports `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`,
+check the kernel log for a `net_admin` denial under `unprivileged_userns`:
+
+```sh
+journalctl -k -g 'comm="bwrap"' -n 10
+```
+
+Use this profile only if Codex runs `/usr/bin/bwrap` and no installed profile
+already covers it. It lets **every caller of `/usr/bin/bwrap`** create user
+namespaces without Ubuntu stripping the capabilities needed to set up loopback.
+The system-wide restriction stays on.
+
+Home Manager cannot write to `/etc/apparmor.d`. To install or update the
+profile, run these commands from the repo root:
+
+```sh
+sudo install -o root -g root -m 0644 apparmor.d/codex-bwrap /etc/apparmor.d/codex-bwrap
+sudo apparmor_parser -r /etc/apparmor.d/codex-bwrap
+```
+
+Verify as your normal user. This should exit 0:
+
+```sh
+codex sandbox -c 'sandbox_mode="workspace-write"' -- /usr/bin/true
+```
+
 ## Update an existing machine
 
 ```sh
