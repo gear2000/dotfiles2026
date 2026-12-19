@@ -6,14 +6,14 @@ usage() {
 }
 
 # Usage:
-#   ./setup.sh [--macos|--linux] [--user USER] [--host-platform PLATFORM] [--install-nix] [--no-switch] [--no-nvim-sync]
+#   ./setup.sh [--macos|--linux] [--user USER] [--host-platform PLATFORM] [--install-nix] [--no-switch] [--yes] [--no-nvim-sync]
 #
 # Fresh-machine bootstrap for this dotfiles repo.
 #
 # What it does:
 #   1. Detects OS, username, home directory, and CPU architecture.
 #   2. Optionally installs Determinate Nix when Nix is missing.
-#   3. Creates ~/.dotfiles -> this repo for a stable local path.
+#   3. Builds and previews removals. --no-switch stops here; --yes approves them.
 #   4. On macOS, builds/applies nix-darwin + Home Manager.
 #   5. On Linux, builds/applies standalone Home Manager.
 #   6. Syncs Neovim plugins with Lazy unless --no-nvim-sync is passed.
@@ -28,36 +28,77 @@ usage() {
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 dotfiles_home="${HOME:-}"
 
-# List the .hm-backup paths that currently exist for every Home Manager-managed
-# file, derived from the flake rather than by walking $HOME (a walk aborts under
-# pipefail on the first unreadable directory, e.g. macOS-protected folders).
-snapshot_backups() {
-  local attr="$1" names
-  names="$(nix --extra-experimental-features 'nix-command flakes' eval --impure --json \
-    "$repo_dir#${attr}.config.home.file" --apply builtins.attrNames 2>/dev/null)" || return 0
-  printf '%s' "$names" | jq -r '.[] | sub("^\\./"; "")' | sort -u | while IFS= read -r key; do
-    [ -n "$key" ] || continue
-    if [ -e "${dotfiles_home}/${key}.hm-backup" ]; then
-      printf '%s\n' "${dotfiles_home}/${key}.hm-backup"
+# Follow the generation's top-level link, not links inside home-files.
+managed_paths() {
+  (cd "$1" && find . \( -type f -o -type l \) -print0)
+}
+
+preview_dropped() {
+  local old="$1" new="$2" label="$3" path
+  [[ -d "$old" ]] || return 0
+  managed_paths "$old" | while IFS= read -r -d '' path; do
+    if [[ ! -e "$new/$path" && ! -L "$new/$path" ]]; then
+      printf '  %s%s\n' "$label" "${path#./}"
     fi
   done
 }
 
+# Use the built targets, including generated files, rather than walking $HOME.
+snapshot_backups() {
+  local path
+  while IFS= read -r -d '' path; do
+    path="$dotfiles_home/${path#./}"
+    if [[ -e "$path.hm-backup" ]]; then
+      printf '%s\n' "$path.hm-backup"
+    fi
+  done <"$work/targets" | sort -u
+}
+
 # Print backups present in the after-list but not the before-list.
-# Known blind spot: a second backup of the same path overwrites the earlier
-# .hm-backup in place and does not show up here.
 report_new_backups() {
   local before="$1" after="$2" new
   new="$(comm -13 "$before" "$after")"
   [ -n "$new" ] || return 0
   echo
   echo "Home Manager replaced these files and kept a backup:"
-  printf '  %s\n' $new
+  printf '%s\n' "$new" | sed 's/^/  /'
   echo "Merge the parts you still need into ~/.zshrc.local or ~/.bash_aliases.local."
   echo "Those files are never managed, so they survive every future switch."
 }
 
+brew_cleanup() {
+  PATH="$prefix/bin:$PATH" HOMEBREW_NO_AUTO_UPDATE=1 brew bundle cleanup --file="$work/Brewfile" "$@" </dev/null
+}
+
+# Bundle returns 1 for removals, but also for errors. Redirect stdin above
+# so Brew's interactive prompt cannot turn a preview into a cleanup.
+preview_brew() {
+  local output status=0
+  output="$(brew_cleanup)" || status=$?
+  if [[ $status == 0 && -z "$output" ]]; then
+    return 0
+  fi
+  case "$status:$output" in
+    [01]:'Would uninstall '*|[01]:'Would untap:'*|0:"Would \`brew cleanup\`:"*)
+      printf '%s\n' "$output" ;;
+    *)
+      printf 'Homebrew cleanup preview failed (exit %s): %s\n' "$status" "$output" >&2
+      return 1 ;;
+  esac
+}
+
+confirm_removals() {
+  local answer
+  [[ $assume_yes == 0 ]] || return 0
+  printf 'Proceed with these removals? [y/N] ' >&2
+  if ! IFS= read -r answer || [[ ! "$answer" =~ ^[Yy]([Ee][Ss])?$ ]]; then
+    echo 'Cancelled.' >&2
+    return 1
+  fi
+}
+
 if [ "${SETUP_SH_LIB_ONLY:-0}" = 1 ]; then
+  # shellcheck disable=SC2317
   return 0 2>/dev/null || exit 0
 fi
 
@@ -66,6 +107,7 @@ host_platform=""
 target_os=""
 install_nix=0
 do_switch=1
+assume_yes=0
 do_nvim_sync=1
 
 while [ "$#" -gt 0 ]; do
@@ -88,6 +130,10 @@ while [ "$#" -gt 0 ]; do
       ;;
     --install-nix)
       install_nix=1
+      shift
+      ;;
+    --yes)
+      assume_yes=1
       shift
       ;;
     --no-switch)
@@ -192,8 +238,6 @@ if ! command -v nix >/dev/null 2>&1; then
   exit 1
 fi
 
-ln -sfn "$repo_dir" "${dotfiles_home}/.dotfiles"
-
 export DOTFILES_USER="$dotfiles_user"
 export DOTFILES_HOST_PLATFORM="$host_platform"
 export DOTFILES_HOME="$dotfiles_home"
@@ -205,17 +249,24 @@ echo "Home:                $DOTFILES_HOME"
 echo "Host platform:       $DOTFILES_HOST_PLATFORM"
 echo "Stable symlink:      ${dotfiles_home}/.dotfiles -> $repo_dir"
 
-nix --extra-experimental-features 'nix-command flakes' flake check "$repo_dir" --impure
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+nix_cmd=(nix --extra-experimental-features 'nix-command flakes')
+# Build, preview and switch the same source, even if the checkout changes.
+flake="path:$(cd "$repo_dir" && "${nix_cmd[@]}" eval --impure --raw --expr '(builtins.getFlake (toString ./.)).outPath')"
+"${nix_cmd[@]}" flake check "$flake" --impure
 
-if [ "$target_os" = "Darwin" ]; then
-  hm_attr="darwinConfigurations.mac.config.home-manager.users.${dotfiles_user}"
-else
-  hm_attr="homeConfigurations.${dotfiles_user}"
+state="${XDG_STATE_HOME:-$dotfiles_home/.local/state}"
+old_home="$state/home-manager/gcroots/current-home"
+if [[ ! -e "$old_home" && ! -L "$old_home" ]]; then
+  old_home="$state/nix/profiles/home-manager"
+  if [[ ! -e "$old_home" && ! -L "$old_home" ]]; then
+    old_home="${NIX_STATE_DIR:-/nix/var/nix}/profiles/per-user/$dotfiles_user/home-manager"
+  fi
 fi
-backups_before="$(mktemp)"
-backups_after="$(mktemp)"
-trap 'rm -f "$backups_before" "$backups_after"' EXIT
-snapshot_backups "$hm_attr" >"$backups_before"
+new="$work/result"
+brew_plan=''
+removals=0
 
 if [ "$target_os" = "Darwin" ]; then
   if command -v darwin-rebuild >/dev/null 2>&1; then
@@ -224,26 +275,129 @@ if [ "$target_os" = "Darwin" ]; then
     darwin_rebuild=(nix --extra-experimental-features 'nix-command flakes' run github:nix-darwin/nix-darwin/nix-darwin-26.05#darwin-rebuild --)
   fi
 
-  "${darwin_rebuild[@]}" build --flake "$repo_dir#mac" --impure
-
-  if [ "$do_switch" -eq 1 ]; then
-    sudo "${darwin_rebuild[@]}" switch --flake "$repo_dir#mac" --impure
-    snapshot_backups "$hm_attr" >"$backups_after"
-    report_new_backups "$backups_before" "$backups_after"
-  else
-    echo "Skipped switch because --no-switch was passed."
-  fi
+  (cd "$work" && "${darwin_rebuild[@]}" build --flake "$flake#mac" --impure)
+  old=/run/current-system
+  mac="$flake#darwinConfigurations.mac.config"
+  new_home="$("${nix_cmd[@]}" eval --impure --raw "$mac.home-manager.users.$dotfiles_user.home.activationPackage.outPath")"
 else
-  home_manager=(nix --extra-experimental-features 'nix-command flakes' run github:nix-community/home-manager/release-26.05 --)
-  "${home_manager[@]}" --flake "$repo_dir#${dotfiles_user}" --impure --no-out-link build
+  home_manager=("${nix_cmd[@]}" run github:nix-community/home-manager/release-26.05 -- --flake "$flake#$dotfiles_user" --impure)
+  (cd "$work" && "${home_manager[@]}" build)
+  old="$old_home"
+  new_home="$new"
+fi
 
-  if [ "$do_switch" -eq 1 ]; then
-    "${home_manager[@]}" --flake "$repo_dir#${dotfiles_user}" --impure -b hm-backup switch
-    snapshot_backups "$hm_attr" >"$backups_after"
-    report_new_backups "$backups_before" "$backups_after"
-  else
-    echo "Skipped switch because --no-switch was passed."
+if [[ ! -d "$new" || ! -d "$new_home/home-files" ]] ||
+   [[ ( -L "$old_home" || -e "$old_home" ) && ! -d "$old_home/home-files" ]]; then
+  echo 'Cannot inspect the Home Manager generations. Stopping.' >&2
+  exit 1
+fi
+if [[ -e "$old" || -L "$old" ]]; then
+  changes="$("${nix_cmd[@]}" store diff-closures "$old" "$new")"
+  printf 'Nix closure changes:\n%s\n' "${changes:-  (none)}"
+  if [[ "$changes" == *' removed'* || "$changes" == *'→ ∅'* ]]; then
+    removals=1
   fi
+fi
+
+link="$dotfiles_home/.dotfiles"
+if [[ -e "$link" && ! -L "$link" && ! "$link" -ef "$repo_dir" ]]; then
+  echo "Refusing to replace $link. Move it aside first." >&2
+  exit 1
+fi
+managed_paths "$new_home/home-files" >"$work/targets"
+{
+  if [[ -L "$link" && ! "$link" -ef "$repo_dir" ]]; then
+    printf '  Replace %s -> %s\n' "$link" "$(readlink "$link")"
+  fi
+  preview_dropped "$old_home/home-files" "$new_home/home-files" 'Stop managing ~/'
+  preview_dropped "$old_home/home-path/bin" "$new_home/home-path/bin" 'Remove command: '
+  while IFS= read -r -d '' path; do
+    target="$dotfiles_home/${path#./}"
+    if [[ -L "$target" ]]; then
+      if [[ $(readlink "$target") != /nix/store/*-home-manager-files/* ]]; then
+        printf '  Replace or conflict with link: %s\n' "$target"
+      fi
+    elif [[ -e "$target" ]]; then
+      printf '  Move to backup: %s -> %s.hm-backup\n' "$target" "$target"
+      if [[ -e "$target.hm-backup" || -L "$target.hm-backup" ]]; then
+        echo "  Backup already exists. Move $target.hm-backup aside first."
+        backup_conflict=1
+      fi
+    fi
+  done <"$work/targets"
+  if [[ $target_os == Darwin ]]; then
+    preview_dropped "$old_home/LaunchAgents" "$new_home/LaunchAgents" "$dotfiles_home/Library/LaunchAgents/"
+    for dir in etc Library/LaunchAgents Library/LaunchDaemons user/Library/LaunchAgents sw/bin; do
+      preview_dropped "$old/$dir" "$new/$dir" "nix-darwin: $dir/"
+    done
+    preview_dropped '/Applications/Nix Apps' "$new/Applications" '/Applications/Nix Apps/'
+    preview_dropped '/Library/Fonts/Nix Fonts' "$new/Library/Fonts/Nix Fonts" '/Library/Fonts/Nix Fonts/'
+    font_version="$new_home/home-files/Library/Fonts/.home-manager-fonts-version"
+    if [[ -f "$font_version" ]] && ! cmp -s "$font_version" "$dotfiles_home/Library/Fonts/.home-manager-fonts-version"; then
+      preview_dropped "$dotfiles_home/Library/Fonts/HomeManager" "$(<"$font_version")/share/fonts" "$dotfiles_home/Library/Fonts/HomeManager/"
+    fi
+    if [[ -e /var/lib/linux-builder || -L /var/lib/linux-builder ]]; then
+      echo '  Delete /var/lib/linux-builder (nix-darwin Linux builder disabled)'
+    fi
+    prefix="$("${nix_cmd[@]}" eval --impure --raw "$mac.homebrew.prefix")"
+    if [[ -d "$prefix/.git" || -d "$prefix/Homebrew/.git" ]]; then
+      echo "  Migrate Homebrew under $prefix (remove old Git checkout, keep packages)"
+    fi
+  fi
+} >"$work/removed"
+if [[ -s "$work/removed" ]]; then
+  echo 'Paths to remove or replace:'
+  printf '%s\n' "$(<"$work/removed")"
+  removals=1
+fi
+
+if [[ $target_os == Darwin ]]; then
+  if [[ -x "$prefix/bin/brew" ]]; then
+    "${nix_cmd[@]}" eval --impure --raw "$mac.homebrew.brewfile" >"$work/Brewfile"
+    [[ -s "$work/Brewfile" ]] || { echo 'Empty Brewfile. Stopping.' >&2; exit 1; }
+    brew_plan="$(preview_brew)"
+    if [[ -n "$brew_plan" ]]; then
+      printf 'Homebrew cleanup (also resets tap trust to the Brewfile):\n%s\n' "$brew_plan"
+      removals=1
+    fi
+  else
+    echo "No $prefix/bin/brew yet. Skipping cleanup."
+  fi
+fi
+
+if [[ $do_switch == 0 ]]; then
+  echo 'Skipped switch and cleanup because --no-switch was passed.'
+  exit 0
+fi
+if [[ ${backup_conflict:-0} == 1 ]]; then
+  echo 'Stopping to protect existing backups.' >&2
+  exit 1
+fi
+if [[ $removals == 1 ]]; then
+  confirm_removals
+fi
+
+snapshot_backups >"$work/before"
+if [[ ! "$link" -ef "$repo_dir" ]]; then
+  ln -sfn "$repo_dir" "$link"
+fi
+if [[ $target_os == Darwin ]]; then
+  sudo env DOTFILES_USER="$DOTFILES_USER" DOTFILES_HOME="$DOTFILES_HOME" DOTFILES_HOST_PLATFORM="$DOTFILES_HOST_PLATFORM" \
+    "${darwin_rebuild[@]}" switch --flake "$flake#mac" --impure
+else
+  "${home_manager[@]}" -b hm-backup switch
+fi
+snapshot_backups >"$work/after"
+report_new_backups "$work/before" "$work/after"
+
+if [[ -n "$brew_plan" ]]; then
+  # Installation can change the dependency graph. Don't apply a different list.
+  current_plan="$(preview_brew)"
+  if [[ "$current_plan" != "$brew_plan" ]]; then
+    echo 'Homebrew cleanup changed after switch. Skipping cleanup. Rerun to review.' >&2
+    exit 1
+  fi
+  brew_cleanup --force
 fi
 
 if [ "$do_nvim_sync" -eq 1 ]; then

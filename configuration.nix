@@ -36,8 +36,9 @@
   };
   homebrew = {
     enable = true;
-    # Keep Homebrew synced to this list without zapping app data/settings.
-    onActivation.cleanup = "uninstall";
+    # setup.sh previews and confirms cleanup separately, after building.
+    onActivation.cleanup = "none";
+    onActivation.extraEnv.HOMEBREW_NO_INSTALL_CLEANUP = "1";
     onActivation.autoUpdate = true;
     taps = [
       "datadog-labs/pack"

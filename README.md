@@ -58,6 +58,25 @@ git pull
 ./rebuild.sh
 ```
 
+Run `./rebuild.sh --no-switch` to build and preview only. It leaves the
+active generation and `~/.dotfiles` alone. A normal rebuild shows Nix closure
+changes, paths Home Manager will stop managing, backup conflicts and, on a
+Mac, Homebrew's cleanup list. If there are removals or files to move aside,
+press `y` to proceed. Enter, `n` or EOF cancels before switching. With none,
+the switch proceeds without a removal prompt. `--yes` approves removals for
+unattended runs. It does not bypass `sudo` or a failed preview.
+
+Homebrew activation installs listed packages without automatic cleanup.
+After a successful Mac switch, the script checks the approved cleanup list
+again. If it changed, cleanup stops. Rerun the preview before deciding.
+Cleanup can also remove taps, old versions and caches, and reset tap trust.
+Add packages you want to keep to `configuration.nix` before approving.
+
+The preview compares generations, not every action in an activation script.
+It does not list every preference write, service restart or system migration.
+A package leaving the Nix closure does not delete its old store path.
+Use the wrapper: direct switch commands bypass its checks.
+
 ## Validate without changing system state
 
 ```sh
@@ -134,8 +153,8 @@ never declared in `home.nix`, so a switch never touches them:
 | `~/.config/nvim-local/lua/local.lua` | end of `init.lua`, after plugins load; options and keymaps only, no new plugins |
 
 After each switch, `setup.sh` prints any newly created `.hm-backup` file with a
-restore hint. Blind spot: if the same path is backed up twice, the second backup
-overwrites the first and is not reported. `tests/local-overrides.sh` fails the
+restore hint. If a conflicting path already has a backup, move that backup
+somewhere safe before switching. `tests/local-overrides.sh` fails the
 build if the source lines disappear or a managed entry claims one of these paths.
 
 To recover something a past switch hid, look in the backup and move it over:
@@ -159,7 +178,8 @@ grep -n awsuse ~/.zshrc.hm-backup ~/.zshenv.hm-backup 2>/dev/null
 │   ├── backup-report.sh
 │   ├── claudex.sh
 │   ├── local-overrides.sh
-│   └── nvim-local.sh
+│   ├── nvim-local.sh
+│   └── removal-preview.sh
 ├── setup.sh
 ├── rebuild.sh
 ├── check.sh

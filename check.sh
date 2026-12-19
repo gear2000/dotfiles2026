@@ -17,6 +17,7 @@ export DOTFILES_HOME="${DOTFILES_HOME:-$HOME}"
 
 "$repo_dir/tests/claudex.sh"
 "$repo_dir/tests/backup-report.sh"
+"$repo_dir/tests/removal-preview.sh"
 "$repo_dir/tests/local-overrides.sh"
 
 # Ownership guard: LLM-harness config paths belong to llm-config-setup, never
