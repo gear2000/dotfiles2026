@@ -45,6 +45,10 @@ case "$DOTFILES_HOST_PLATFORM" in
 	darwin-rebuild build --flake "$repo_dir#mac" --impure
 	;;
 *-linux)
+	# Compile the optional Ubuntu profile without loading it or writing a cache.
+	if [ -r /etc/apparmor.d/abi/4.0 ] && command -v apparmor_parser >/dev/null 2>&1; then
+		apparmor_parser -Q -K "$repo_dir/apparmor.d/codex-bwrap"
+	fi
 	nix --extra-experimental-features 'nix-command flakes' run github:nix-community/home-manager/release-26.05 -- \
 		--flake "$repo_dir#$DOTFILES_USER" --impure --no-out-link build
 	;;

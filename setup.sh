@@ -241,6 +241,12 @@ else
     "${home_manager[@]}" --flake "$repo_dir#${dotfiles_user}" --impure -b hm-backup switch
     snapshot_backups "$hm_attr" >"$backups_after"
     report_new_backups "$backups_before" "$backups_after"
+
+    if [ -x /usr/bin/bwrap ] && [ ! -e /etc/apparmor.d/codex-bwrap ] &&
+       grep -qs '^1$' /proc/sys/kernel/apparmor_restrict_unprivileged_userns; then
+      echo "If Codex fails with 'bwrap: loopback', check 'Codex sandbox on Ubuntu' in $repo_dir/README.md."
+      echo "To install the profile, run from $repo_dir: sudo ./linux/apparmor-codex.sh"
+    fi
   else
     echo "Skipped switch because --no-switch was passed."
   fi
