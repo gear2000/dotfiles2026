@@ -65,14 +65,16 @@ namespaces without Ubuntu stripping the capabilities needed to set up loopback.
 The system-wide restriction stays on.
 
 Home Manager cannot write to `/etc/apparmor.d`. To install or update the
-profile, run these commands from the repo root:
+profile, run this command from the repo root:
 
 ```sh
-sudo install -o root -g root -m 0644 apparmor.d/codex-bwrap /etc/apparmor.d/codex-bwrap
-sudo apparmor_parser -r /etc/apparmor.d/codex-bwrap
+sudo ./linux/apparmor-codex.sh
 ```
 
-Verify as your normal user. This should exit 0:
+The script does nothing if the restriction is off or the profile is up to date.
+After installing and loading the profile, it tests the sandbox as your user.
+If it skips the test because `codex` is not on your login PATH, run this in
+your usual shell. It should exit 0:
 
 ```sh
 codex sandbox -c 'sandbox_mode="workspace-write"' -- /usr/bin/true
