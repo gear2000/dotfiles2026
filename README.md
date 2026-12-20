@@ -88,10 +88,13 @@ git pull
 ./rebuild.sh
 ```
 
-Run `./rebuild.sh --no-switch` to build and preview only. It leaves the
-active generation and `~/.dotfiles` alone. A normal rebuild shows Nix closure
-changes, paths Home Manager will stop managing, backup conflicts and, on a
-Mac, Homebrew's cleanup list. If there are removals or files to move aside,
+Run `./rebuild.sh --dry-run` to build and preview only. On macOS, use
+`./rebuild.sh --macos --dry-run`. `--no-switch` remains an alias. A dry run
+leaves the active generation and `~/.dotfiles` alone and ends with a count of
+removal items in the preview, including Homebrew items. It does not switch or
+clean up. A normal rebuild shows Nix closure changes, paths Home Manager will
+stop managing, backup conflicts and, on a Mac, Homebrew's cleanup list.
+If there are removals or files to move aside,
 press `y` to proceed. Enter, `n` or EOF cancels before switching. With none,
 the switch proceeds without a removal prompt. `--yes` approves removals for
 unattended runs. It does not bypass `sudo` or a failed preview.

@@ -6,14 +6,15 @@ usage() {
 }
 
 # Usage:
-#   ./setup.sh [--macos|--linux] [--user USER] [--host-platform PLATFORM] [--install-nix] [--no-switch] [--yes] [--no-nvim-sync]
+#   ./setup.sh [--macos|--linux] [--user USER] [--host-platform PLATFORM] [--install-nix] [--dry-run|--no-switch] [--yes] [--no-nvim-sync]
 #
 # Fresh-machine bootstrap for this dotfiles repo.
 #
 # What it does:
 #   1. Detects OS, username, home directory, and CPU architecture.
 #   2. Optionally installs Determinate Nix when Nix is missing.
-#   3. Builds and previews removals. --no-switch stops here; --yes approves them.
+#   3. Builds and previews removals. --dry-run stops here; --yes approves them.
+#      --no-switch remains an alias for --dry-run.
 #   4. On macOS, builds/applies nix-darwin + Home Manager.
 #   5. On Linux, builds/applies standalone Home Manager.
 #   6. Syncs Neovim plugins with Lazy unless --no-nvim-sync is passed.
@@ -136,7 +137,7 @@ while [ "$#" -gt 0 ]; do
       assume_yes=1
       shift
       ;;
-    --no-switch)
+    --dry-run|--no-switch)
       do_switch=0
       shift
       ;;
@@ -267,6 +268,7 @@ fi
 new="$work/result"
 brew_plan=''
 removals=0
+removal_count=0
 
 if [ "$target_os" = "Darwin" ]; then
   if command -v darwin-rebuild >/dev/null 2>&1; then
@@ -296,6 +298,7 @@ if [[ -e "$old" || -L "$old" ]]; then
   printf 'Nix closure changes:\n%s\n' "${changes:-  (none)}"
   if [[ "$changes" == *' removed'* || "$changes" == *'→ ∅'* ]]; then
     removals=1
+    removal_count="$(printf '%s\n' "$changes" | awk '/ removed|→ ∅/ { n++ } END { print n+0 }')"
   fi
 fi
 
@@ -349,6 +352,8 @@ if [[ -s "$work/removed" ]]; then
   echo 'Paths to remove or replace:'
   printf '%s\n' "$(<"$work/removed")"
   removals=1
+  path_count="$(awk '!/^  Backup already exists\./ { n++ } END { print n+0 }' "$work/removed")"
+  removal_count=$((removal_count + path_count))
 fi
 
 if [[ $target_os == Darwin ]]; then
@@ -359,6 +364,14 @@ if [[ $target_os == Darwin ]]; then
     if [[ -n "$brew_plan" ]]; then
       printf 'Homebrew cleanup (also resets tap trust to the Brewfile):\n%s\n' "$brew_plan"
       removals=1
+      # Captured Brew output lists one item per line, with headings and a hint.
+      brew_count="$(printf '%s\n' "$brew_plan" | awk '
+        /^[[:space:]]*$/ || /^Would uninstall .*:$/ || /^Would untap:$/ ||
+        /^Would `brew cleanup`:$/ || /^Run `brew bundle cleanup --force`/ { next }
+        { n++ }
+        END { print n+0 }
+      ')"
+      removal_count=$((removal_count + brew_count))
     fi
   else
     echo "No $prefix/bin/brew yet. Skipping cleanup."
@@ -366,7 +379,11 @@ if [[ $target_os == Darwin ]]; then
 fi
 
 if [[ $do_switch == 0 ]]; then
-  echo 'Skipped switch and cleanup because --no-switch was passed.'
+  if [[ $removal_count == 0 ]]; then
+    echo 'Dry run: nothing would be removed. Nothing was changed.'
+  else
+    printf 'Dry run: %s item(s) would be removed. Nothing was changed.\n' "$removal_count"
+  fi
   exit 0
 fi
 if [[ ${backup_conflict:-0} == 1 ]]; then
