@@ -94,6 +94,11 @@ sudo ./linux/apparmor-codex.sh
 ```
 
 The script does nothing if the restriction is off or the profile is up to date.
+It also does nothing if another profile already attaches to `/usr/bin/bwrap`,
+such as Ubuntu's `bwrap-userns-restrict`. Two profiles for the same path
+conflict: the kernel logs `conflicting profile attachments`, runs bwrap
+unconfined, and Codex fails with the loopback error. If the script installed
+`codex-bwrap` next to such a profile before, running it again removes it.
 After installing and loading the profile, it tests the sandbox as your user.
 If it skips the test because `codex` is not on your login PATH, run this in
 your usual shell. It should exit 0:

@@ -8,14 +8,36 @@ if [ "$(uname -s)" != Linux ] ||
   exit 0
 fi
 
+repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+profile="$repo_dir/apparmor.d/codex-bwrap"
+apparmor_dir="${APPARMOR_DIR:-/etc/apparmor.d}"
+target="$apparmor_dir/codex-bwrap"
+
+# Two profiles that attach to /usr/bin/bwrap conflict: AppArmor then runs
+# bwrap unconfined and the userns restriction strips net_admin. Newer Ubuntu
+# ships its own bwrap profile (bwrap-userns-restrict), so ours must not load.
+existing="$(grep -lE '^[[:space:]]*profile[[:space:]]+[^[:space:]]+[[:space:]]+/usr/bin/bwrap([[:space:]]|$)' \
+  "$apparmor_dir"/* 2>/dev/null | grep -vx "$target" || true)"
+if [ -n "$existing" ]; then
+  echo "Codex Bubblewrap AppArmor profile: not needed. /usr/bin/bwrap is covered by:"
+  echo "$existing"
+  if [ -e "$target" ]; then
+    if [ "$(id -u)" != 0 ]; then
+      echo "$target conflicts with it. Remove it: sudo ./linux/apparmor-codex.sh" >&2
+      exit 1
+    fi
+    apparmor_parser -R "$target" 2>/dev/null || true
+    rm -f "$target"
+    echo "Removed conflicting $target."
+  fi
+  exit 0
+fi
+
 if [ "$(id -u)" != 0 ]; then
   echo "Run from the repo root: sudo ./linux/apparmor-codex.sh" >&2
   exit 1
 fi
 
-repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-profile="$repo_dir/apparmor.d/codex-bwrap"
-target="${APPARMOR_DIR:-/etc/apparmor.d}/codex-bwrap"
 if cmp -s "$profile" "$target"; then
   echo "$target is up to date."
   exit 0
