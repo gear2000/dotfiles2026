@@ -22,6 +22,16 @@
   ]) ++ lib.optionals pkgs.stdenv.isLinux [
     pkgs.wezterm
   ];
+  # Host networking is Linux system state. These commands are explicit: a
+  # Home Manager switch never changes the Tailscale connection or exit node.
+  home.file.".local/bin/tailscale-control" = lib.mkIf pkgs.stdenv.isLinux {
+    source = ./modules/scripts/tailscale-control;
+    executable = true;
+  };
+  home.file.".local/bin/exit-node" = lib.mkIf pkgs.stdenv.isLinux {
+    source = ./modules/scripts/exit-node;
+    executable = true;
+  };
   fonts.fontconfig.enable = true;
   home.sessionVariables.EDITOR = "nvim";
 

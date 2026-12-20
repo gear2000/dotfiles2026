@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Manage the host Tailscale connection, not the k3s sidecar connections.
+_sudo() {
+  if [[ $EUID -eq 0 ]]; then "$@"; else sudo "$@"; fi
+}
+
+case "${1:-}" in
+  on)
+    _sudo systemctl enable --now tailscaled.service
+    # Coming online must not restore a previously selected exit node.
+    _sudo tailscale up --exit-node=
+    ;;
+  off)
+    _sudo tailscale down
+    _sudo systemctl disable --now tailscaled.service
+    ;;
+  status)
+    tailscale status
+    ;;
+  *)
+    echo 'Usage: tailscale-control {on|off|status}' >&2
+    exit 2
+    ;;
+esac

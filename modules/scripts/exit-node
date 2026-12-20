@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DEFAULT_NODE="sg-sin-wg-001.mullvad.ts.net"
+
+_sudo() {
+  if [[ $EUID -eq 0 ]]; then "$@"; else sudo "$@"; fi
+}
+
+get_current_exit_node() {
+  tailscale status --json | jq -r '.ExitNodeStatus.ID // empty'
+}
+
+get_node_name() {
+  local id="$1"
+  tailscale status --json | jq -r --arg id "$id" '
+    .Peer | to_entries[] | select(.value.ID == $id) | .value.HostName // empty
+  '
+}
+
+cmd_status() {
+  local node_id
+  node_id=$(get_current_exit_node)
+  if [[ -n "$node_id" ]]; then
+    local name
+    name=$(get_node_name "$node_id")
+    echo "Exit node: ON ($name)"
+  else
+    echo "Exit node: OFF"
+  fi
+}
+
+cmd_on() {
+  local node="${1:-$DEFAULT_NODE}"
+  _sudo tailscale set --exit-node="$node" --exit-node-allow-lan-access=true
+  echo "Exit node: ON ($node)"
+}
+
+cmd_off() {
+  _sudo tailscale set --exit-node=
+  echo "Exit node: OFF"
+}
+
+cmd_toggle() {
+  local node_id
+  node_id=$(get_current_exit_node)
+  if [[ -n "$node_id" ]]; then
+    cmd_off
+  else
+    cmd_on "${1:-$DEFAULT_NODE}"
+  fi
+}
+
+cmd_list() {
+  tailscale status --json | jq -r '
+    .Peer | to_entries[]
+    | select(.value.ExitNodeOption == true)
+    | .value.HostName
+  '
+}
+
+case "${1:-status}" in
+  on)      cmd_on "${2:-}" ;;
+  off)     cmd_off ;;
+  status)  cmd_status ;;
+  toggle)  cmd_toggle "${2:-}" ;;
+  list)    cmd_list ;;
+  *)
+    echo 'Usage: exit-node {on [hostname]|off|status|toggle|list}' >&2
+    exit 2
+    ;;
+esac

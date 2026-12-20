@@ -18,6 +18,7 @@ export DOTFILES_HOME="${DOTFILES_HOME:-$HOME}"
 "$repo_dir/tests/claudex.sh"
 "$repo_dir/tests/backup-report.sh"
 "$repo_dir/tests/local-overrides.sh"
+"$repo_dir/tests/tailscale.sh"
 
 # Ownership guard: LLM-harness config paths belong to llm-config-setup, never
 # home-manager — HM force-replaces managed paths on every switch and would

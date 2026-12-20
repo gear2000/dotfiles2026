@@ -119,6 +119,30 @@ A later Home Manager activation starts it again. To disable ClaudeX
 persistently, remove `./modules/claudex.nix` from `home.nix`'s `imports`, rebuild,
 and remove local state separately if desired. Never add that state to Git.
 
+## Tailscale on Linux
+
+After a Home Manager switch, use the separate commands in `~/.local/bin`:
+
+```sh
+tailscale-control on       # join Tailscale without an exit node
+tailscale-control off      # leave Tailscale and disable tailscaled at boot
+tailscale-control status
+exit-node on              # select the existing Mullvad Singapore default
+exit-node on HOSTNAME     # select a different exit node
+exit-node off             # keep Tailscale on, use the normal internet route
+exit-node status
+```
+
+`exit-node` without arguments only reports status; it never turns on an exit node.
+`tailscale-control on` also clears any saved exit-node choice. These commands
+change this Linux host's Tailscale connection, not the Tailscale sidecars in k3s.
+Run `tailscale-control off` only from a local session if you rely on Tailscale
+for remote access. Home Manager installs the commands but does not change any
+networking state when it switches.
+
+Surfshark is not managed by these commands. On the Linux host its snap services were
+stopped and disabled; the existing VPN scripts remain in `~/bin`.
+
 ## Machine-local overrides
 
 Home Manager owns `~/.zshrc`, `~/.zshenv`, `~/.bash_aliases` (Linux), and all of
