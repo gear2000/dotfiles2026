@@ -6,6 +6,28 @@ Portable dotfiles managed with Nix.
 - Linux: standalone Home Manager for user-level packages and config
 - Shared config: repo-backed `.dotfiles/config` tree
 
+## For an agent: update a machine safely
+
+1. Enter the repo with `cd ~/.dotfiles`, or use the clone path. Run `git status`.
+   The working tree must be clean. If it is not, stop and ask the human.
+   Then run `git pull --ff-only origin main`.
+2. Never skip the dry run. On Linux, run `./rebuild.sh --dry-run`.
+   On macOS, run `./rebuild.sh --macos --dry-run`.
+3. Read the output. If the last line says
+   `Dry run: nothing would be removed. Nothing was changed.`, continue.
+   If anything would be removed or moved aside, show the human the full list
+   and ask for approval. Do not decide alone.
+4. Apply with `./rebuild.sh` on Linux or `./rebuild.sh --macos` on macOS.
+   Do not pass `--yes`. This keeps the `Proceed with these removals? [y/N]`
+   prompt when there are removals or paths to replace. Answer only what the
+   human approved. The prompt reads stdin. If a non-interactive run gets EOF,
+   it cancels before switching. Do not bypass the prompt to retry.
+   Never use `--yes` or run `darwin-rebuild switch`, `home-manager switch`,
+   or `brew bundle cleanup --force` directly. They bypass the checks.
+5. On Ubuntu only, optionally run `sudo ./linux/apparmor-codex.sh`.
+   Ask the human first. It needs sudo. See [Codex sandbox on Ubuntu](#codex-sandbox-on-ubuntu).
+6. Report what changed.
+
 ## Fresh macOS machine
 
 ```sh
@@ -82,9 +104,11 @@ codex sandbox -c 'sandbox_mode="workspace-write"' -- /usr/bin/true
 
 ## Update an existing machine
 
+Agents must follow [For an agent: update a machine safely](#for-an-agent-update-a-machine-safely).
+
 ```sh
 cd ~/.dotfiles
-git pull
+git pull --ff-only
 ./rebuild.sh
 ```
 
