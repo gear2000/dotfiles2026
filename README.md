@@ -145,6 +145,18 @@ Use the wrapper: direct switch commands bypass its checks.
 ./check.sh
 ```
 
+## Herdr preview for UpAgent Hub
+
+Home Manager installs `herdr-preview` for the kit's UpAgent Hub (`upagenthub`).
+Stable `herdr` stays at 0.9.5. Installation starts neither server.
+
+From a terminal outside Herdr, start or reattach to the preview server in its
+own session. Reserve this name for the preview and never use it with stable `herdr`:
+
+```sh
+herdr-preview --session upagenthub-preview
+```
+
 ## ClaudeX (Claude Code through Codex OAuth)
 
 Home Manager installs [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)
