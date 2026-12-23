@@ -145,17 +145,14 @@ Use the wrapper: direct switch commands bypass its checks.
 ./check.sh
 ```
 
-## Herdr preview for UpAgent Hub
+## Herdr
 
-Home Manager installs `herdr-preview` for the kit's UpAgent Hub (`upagenthub`).
-Stable `herdr` stays at 0.9.5. Installation starts neither server.
+Home Manager installs `herdr` pinned to `preview-2026-12-05-47171967debc`.
+Use it as the cockpit. The kit's UpAgent Hub uses the same binary.
 
-From a terminal outside Herdr, start or reattach to the preview server in its
-own session. Reserve this name for the preview and never use it with stable `herdr`:
-
-```sh
-herdr-preview --session upagenthub-preview
-```
+After an update that changes the Herdr version, restart the Herdr server once.
+Restarting closes all its panes, so wait until no agent is running. Home Manager
+never restarts the server for you.
 
 ## ClaudeX (Claude Code through Codex OAuth)
 
@@ -271,6 +268,7 @@ grep -n awsuse ~/.zshrc.hm-backup ~/.zshenv.hm-backup 2>/dev/null
 ├── home.nix
 ├── modules/
 │   ├── claudex.nix
+│   ├── herdr.nix
 │   └── scripts/
 ├── tests/
 │   ├── backup-report.sh
