@@ -26,7 +26,10 @@ Portable dotfiles managed with Nix.
    or `brew bundle cleanup --force` directly. They bypass the checks.
 5. On Ubuntu only, optionally run `sudo ./linux/apparmor-codex.sh`.
    Ask the human first. It needs sudo. See [Codex sandbox on Ubuntu](#codex-sandbox-on-ubuntu).
-6. Report what changed.
+6. Optionally run `./optional/install-t3code.sh` to install or update
+   [T3 Code](https://t3.codes). Ask the human first. It runs the official
+   installer (`curl -fsSL https://t3.codes/install.sh | sh`) on macOS or Linux.
+7. Report what changed.
 
 ## Fresh macOS machine
 
